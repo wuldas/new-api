@@ -187,6 +187,8 @@ export interface SystemStatus {
   quota_remind_enabled?: boolean
   /** Site default low balance reminder threshold, in quota units */
   quota_remind_threshold?: number
+  /** GitHub repository checked for releases, in owner/repo form */
+  update_check_repo?: string
   [key: string]: unknown
 }
 

@@ -38,7 +38,7 @@ import {
   UpdateCheckError,
   type UpdateCheckErrorCode,
 } from './api'
-import { compareSystemVersions } from './releases'
+import { compareSystemVersions, resolveUpdateCheckRepo } from './releases'
 import {
   subscribeSystemUpdatePreferences,
   useSystemUpdatePreferencesStore,
@@ -65,58 +65,69 @@ export function getUpdateErrorMessage(
   }
 }
 
-export const systemUpdateQueryOptions = queryOptions({
-  queryKey: SYSTEM_UPDATE_QUERY_KEY,
-  queryFn: async ({ signal, client }): Promise<SystemUpdateSnapshot> => {
-    // Refresh the running server version too, so an open tab notices upgrades.
-    void client
-      .fetchQuery({ ...statusQueryOptions, meta: { errorToast: false } })
-      .catch(() => undefined)
-    let snapshot: SystemUpdateSnapshot
-    try {
-      const release = await fetchLatestSystemRelease(signal)
-      signal.throwIfAborted()
-      const now = Date.now()
-      snapshot = {
-        release,
-        lastCheckedAt: now,
-        lastAttemptAt: now,
-        error: null,
+export function systemUpdateQueryOptions(repo: string) {
+  return queryOptions({
+    queryKey: [...SYSTEM_UPDATE_QUERY_KEY, repo],
+    queryFn: async ({ signal, client }): Promise<SystemUpdateSnapshot> => {
+      // Refresh the running server version too, so an open tab notices upgrades.
+      void client
+        .fetchQuery({ ...statusQueryOptions, meta: { errorToast: false } })
+        .catch(() => undefined)
+      let snapshot: SystemUpdateSnapshot
+      try {
+        const release = await fetchLatestSystemRelease(signal, repo)
+        signal.throwIfAborted()
+        const now = Date.now()
+        snapshot = {
+          release,
+          repo,
+          lastCheckedAt: now,
+          lastAttemptAt: now,
+          error: null,
+        }
+      } catch (error) {
+        if (signal.aborted) throw error
+        const previous = useSystemUpdateStore.getState().snapshot
+        const reusable = previous?.repo === repo ? previous : null
+        // A failed attempt is also cached, so focus changes and remounts cannot
+        // hammer GitHub while it is unavailable or rate limiting this browser.
+        snapshot = {
+          release: reusable?.release ?? null,
+          repo,
+          lastCheckedAt: reusable?.lastCheckedAt ?? 0,
+          lastAttemptAt: Date.now(),
+          error: error instanceof UpdateCheckError ? error.code : 'network',
+        }
       }
-    } catch (error) {
-      if (signal.aborted) throw error
-      const previous = useSystemUpdateStore.getState().snapshot
-      // A failed attempt is also cached, so focus changes and remounts cannot
-      // hammer GitHub while it is unavailable or rate limiting this browser.
-      snapshot = {
-        release: previous?.release ?? null,
-        lastCheckedAt: previous?.lastCheckedAt ?? 0,
-        lastAttemptAt: Date.now(),
-        error: error instanceof UpdateCheckError ? error.code : 'network',
-      }
-    }
-    useSystemUpdateStore.getState().setSnapshot(snapshot)
-    return snapshot
-  },
-  initialData: () => useSystemUpdateStore.getState().snapshot ?? undefined,
-  initialDataUpdatedAt: () =>
-    useSystemUpdateStore.getState().snapshot?.lastAttemptAt,
-  staleTime: SYSTEM_UPDATE_INTERVAL,
-  gcTime: 24 * SYSTEM_UPDATE_INTERVAL,
-  retry: false,
-  meta: { errorToast: false },
-  refetchOnWindowFocus: true,
-  refetchOnReconnect: true,
-  refetchIntervalInBackground: false,
-  refetchInterval: (query) => {
-    if (query.state.fetchStatus === 'fetching') return false
-    return Math.max(
-      1_000,
-      SYSTEM_UPDATE_INTERVAL -
-        (Date.now() - (query.state.data?.lastAttemptAt ?? 0))
-    )
-  },
-})
+      useSystemUpdateStore.getState().setSnapshot(snapshot)
+      return snapshot
+    },
+    // A release found in another repository says nothing about this one.
+    initialData: () => {
+      const snapshot = useSystemUpdateStore.getState().snapshot
+      return snapshot?.repo === repo ? snapshot : undefined
+    },
+    initialDataUpdatedAt: () => {
+      const snapshot = useSystemUpdateStore.getState().snapshot
+      return snapshot?.repo === repo ? snapshot.lastAttemptAt : undefined
+    },
+    staleTime: SYSTEM_UPDATE_INTERVAL,
+    gcTime: 24 * SYSTEM_UPDATE_INTERVAL,
+    retry: false,
+    meta: { errorToast: false },
+    refetchOnWindowFocus: true,
+    refetchOnReconnect: true,
+    refetchIntervalInBackground: false,
+    refetchInterval: (query) => {
+      if (query.state.fetchStatus === 'fetching') return false
+      return Math.max(
+        1_000,
+        SYSTEM_UPDATE_INTERVAL -
+          (Date.now() - (query.state.data?.lastAttemptAt ?? 0))
+      )
+    },
+  })
+}
 
 function isPageVisible(): boolean {
   return focusManager.isFocused()
@@ -137,8 +148,9 @@ export function useSystemUpdate() {
   const online = useSyncExternalStore(onlineManager.subscribe, isBrowserOnline)
   const { status } = useStatus()
   const queryClient = useQueryClient()
+  const repo = resolveUpdateCheckRepo(status?.update_check_repo)
   const query = useQuery({
-    ...systemUpdateQueryOptions,
+    ...systemUpdateQueryOptions(repo),
     enabled: isAdmin && visible && online,
   })
 
@@ -184,6 +196,7 @@ export function useSystemUpdate() {
   return {
     currentVersion,
     release,
+    repo,
     comparison,
     hasUpdate,
     isIgnored,

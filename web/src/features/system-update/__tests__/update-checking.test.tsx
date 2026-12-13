@@ -32,10 +32,11 @@ import {
   within,
 } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import type { ReactNode } from 'react'
+import { useState, type ReactNode } from 'react'
 import { toast } from 'sonner'
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
 
+import { SettingsPageProvider } from '@/features/system-settings/components/settings-page-context'
 import { UpdateCheckerSection } from '@/features/system-settings/maintenance/update-checker-section'
 import { api } from '@/lib/api'
 import { createAppQueryClient } from '@/lib/query-client'
@@ -43,6 +44,7 @@ import { ROLE } from '@/lib/roles'
 import { STATUS_QUERY_KEY } from '@/lib/status-query'
 import { useAuthStore } from '@/stores/auth-store'
 
+import { DEFAULT_UPDATE_CHECK_REPO } from '../releases'
 import { useSystemUpdatePreferencesStore, useSystemUpdateStore } from '../store'
 import { SystemUpdateAction } from '../system-update-action'
 import { SYSTEM_UPDATE_INTERVAL, useSystemUpdate } from '../use-system-update'
@@ -69,6 +71,18 @@ function respondWithRelease(tag = release.tag_name): void {
       new Response(JSON.stringify([{ ...release, tag_name: tag }]), {
         headers: { 'Content-Type': 'application/json' },
       })
+  )
+}
+
+function UpdateCheckerSettings() {
+  const [container, setContainer] = useState<HTMLDivElement | null>(null)
+  return (
+    <>
+      <div ref={setContainer} />
+      <SettingsPageProvider actionsContainer={container}>
+        <UpdateCheckerSection />
+      </SettingsPageProvider>
+    </>
   )
 }
 
@@ -338,6 +352,7 @@ describe('administrator update entry', () => {
     const oldCheck = Date.now() - SYSTEM_UPDATE_INTERVAL - 1
     useSystemUpdateStore.getState().setSnapshot({
       release,
+      repo: DEFAULT_UPDATE_CHECK_REPO,
       lastCheckedAt: oldCheck,
       lastAttemptAt: oldCheck,
       error: null,
@@ -806,5 +821,67 @@ describe('update cache and scheduling', () => {
     await waitFor(() => expect(hook.result.current.snapshot?.error).toBe(error))
     expect(hook.result.current.hasUpdate).toBe(false)
     expect(fetchMock).toHaveBeenCalledTimes(1)
+  })
+})
+
+describe('configured update check repository', () => {
+  test('checks releases and links to the repository the server configures', async () => {
+    const user = userEvent.setup()
+    const status = {
+      version: 'v1.0.0-rc.35',
+      update_check_repo: 'wuldas/new-api',
+    }
+    client.setQueryData(STATUS_QUERY_KEY, status)
+    vi.mocked(api.get).mockResolvedValue({
+      data: { success: true, data: status },
+    })
+    render(<SystemUpdateAction />, { wrapper: Wrapper })
+
+    const trigger = await screen.findByRole('button', {
+      name: 'New version available: v1.0.0-rc.36',
+    })
+    expect(String(fetchMock.mock.calls[0][0])).toBe(
+      'https://api.github.com/repos/wuldas/new-api/releases?per_page=100'
+    )
+
+    await user.click(trigger)
+    const dialog = await screen.findByRole('dialog')
+    expect(
+      within(dialog).getByRole('link', { name: 'Go to GitHub' })
+    ).toHaveAttribute(
+      'href',
+      'https://github.com/wuldas/new-api/releases/tag/v1.0.0-rc.36'
+    )
+  })
+
+  test('saves a trimmed repository from the maintenance settings and rejects other forms', async () => {
+    const user = userEvent.setup()
+    const put = vi
+      .spyOn(api, 'put')
+      .mockResolvedValue({ data: { success: true } })
+    render(<UpdateCheckerSettings />, { wrapper: Wrapper })
+
+    const repo = screen.getByRole('textbox', {
+      name: 'Update check repository',
+    })
+    const save = await screen.findByRole('button', { name: 'Save Changes' })
+    expect(save).toBeDisabled()
+
+    await user.type(repo, 'not a repo')
+    await user.click(save)
+    expect(
+      await screen.findByText('Enter a GitHub repository in owner/repo form')
+    ).toBeInTheDocument()
+    expect(put).not.toHaveBeenCalled()
+
+    await user.clear(repo)
+    await user.type(repo, '  wuldas/new-api  ')
+    await user.click(save)
+    await waitFor(() =>
+      expect(put).toHaveBeenCalledWith('/api/option/', {
+        key: 'UpdateCheckRepo',
+        value: 'wuldas/new-api',
+      })
+    )
   })
 })

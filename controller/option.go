@@ -292,6 +292,11 @@ func UpdateOption(c *gin.Context) {
 			common.ApiError(c, err)
 			return
 		}
+	case "UpdateCheckRepo":
+		if !system_setting.IsValidUpdateCheckRepo(option.Value.(string)) {
+			common.ApiErrorT(c, "Enter a GitHub repository in owner/repo form")
+			return
+		}
 	case operation_setting.ToolPriceOptionKey:
 		err = operation_setting.ValidateToolPricesJSON(option.Value.(string))
 		if err != nil {

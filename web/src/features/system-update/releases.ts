@@ -110,6 +110,29 @@ export function selectLatestRelease(payload: unknown): SystemRelease | null {
   return latest
 }
 
-export function getSystemReleaseUrl(release: SystemRelease): string {
-  return `https://github.com/QuantumNous/new-api/releases/tag/${encodeURIComponent(release.tag_name)}`
+export function getSystemReleaseUrl(
+  release: SystemRelease,
+  repo: string
+): string {
+  return `https://github.com/${resolveUpdateCheckRepo(repo)}/releases/tag/${encodeURIComponent(release.tag_name)}`
+}
+
+/** The repository the console checks when the server leaves it unset. */
+export const DEFAULT_UPDATE_CHECK_REPO = 'QuantumNous/new-api'
+
+const updateCheckRepoPattern = /^[A-Za-z0-9._-]+\/[A-Za-z0-9._-]+$/
+
+/** An empty value is allowed and means the default repository. */
+export function isUpdateCheckRepo(value: string): boolean {
+  return value === '' || updateCheckRepoPattern.test(value)
+}
+
+/** The repository to check, falling back to the default for unusable values. */
+export function resolveUpdateCheckRepo(value: unknown): string {
+  const repo = typeof value === 'string' ? value.trim() : ''
+  return updateCheckRepoPattern.test(repo) ? repo : DEFAULT_UPDATE_CHECK_REPO
+}
+
+export function getSystemReleasesApiUrl(repo: string): string {
+  return `https://api.github.com/repos/${resolveUpdateCheckRepo(repo)}/releases?per_page=100`
 }
