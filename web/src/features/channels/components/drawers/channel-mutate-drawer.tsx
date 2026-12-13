@@ -4867,58 +4867,111 @@ export function ChannelMutateDrawer({
                 <FormField
                   control={form.control}
                   name='multi_key_type'
-                  render={({ field }) => (
-                    <FormItem>
-                      <FormLabel>{t('Multi-Key Strategy')}</FormLabel>
-                      <Select
-                        disabled={sensitiveLocked}
-                        items={[
-                          {
-                            value: 'random',
-                            label: t('Random'),
-                          },
-                          {
-                            value: 'polling',
-                            label: t('Polling'),
-                          },
-                        ]}
-                        onValueChange={field.onChange}
-                        value={field.value}
-                      >
-                        <FormControl>
-                          <SelectTrigger>
-                            <SelectValue />
-                          </SelectTrigger>
-                        </FormControl>
-                        <SelectContent alignItemWithTrigger={false}>
-                          <SelectGroup>
-                            <SelectItem value='random'>
-                              {t('Random')}
-                            </SelectItem>
-                            <SelectItem value='polling'>
-                              {t('Polling')}
-                            </SelectItem>
-                          </SelectGroup>
-                        </SelectContent>
-                      </Select>
-                      <FormDescription>
-                        {multiKeyType === 'polling' ? (
-                          <span className='text-warning'>
-                            {t(
-                              'Polling mode requires Redis and memory cache, otherwise performance will be significantly degraded'
-                            )}
-                          </span>
-                        ) : (
-                          t(
-                            'Randomly select a key from the pool for each request'
-                          )
+                  render={({ field }) => {
+                    let description = (
+                      <>
+                        {t(
+                          'Randomly select a key from the pool for each request'
                         )}
-                      </FormDescription>
-                      <FormMessage />
-                    </FormItem>
-                  )}
+                      </>
+                    )
+                    if (multiKeyType === 'polling') {
+                      description = (
+                        <span className='text-warning'>
+                          {t(
+                            'Polling mode requires Redis and memory cache, otherwise performance will be significantly degraded'
+                          )}
+                        </span>
+                      )
+                    } else if (multiKeyType === 'lease') {
+                      description = (
+                        <span className='text-warning'>
+                          {t(
+                            'Lease mode requires Redis, otherwise requests fall back to random selection'
+                          )}
+                        </span>
+                      )
+                    }
+                    return (
+                      <FormItem>
+                        <FormLabel>{t('Multi-Key Strategy')}</FormLabel>
+                        <Select
+                          disabled={sensitiveLocked}
+                          items={[
+                            {
+                              value: 'random',
+                              label: t('Random'),
+                            },
+                            {
+                              value: 'polling',
+                              label: t('Polling'),
+                            },
+                            {
+                              value: 'lease',
+                              label: t('Lease'),
+                            },
+                          ]}
+                          onValueChange={field.onChange}
+                          value={field.value}
+                        >
+                          <FormControl>
+                            <SelectTrigger>
+                              <SelectValue />
+                            </SelectTrigger>
+                          </FormControl>
+                          <SelectContent alignItemWithTrigger={false}>
+                            <SelectGroup>
+                              <SelectItem value='random'>
+                                {t('Random')}
+                              </SelectItem>
+                              <SelectItem value='polling'>
+                                {t('Polling')}
+                              </SelectItem>
+                              <SelectItem value='lease'>
+                                {t('Lease')}
+                              </SelectItem>
+                            </SelectGroup>
+                          </SelectContent>
+                        </Select>
+                        <FormDescription>{description}</FormDescription>
+                        <FormMessage />
+                      </FormItem>
+                    )
+                  }}
                 />
               )}
+
+              {(isMultiKeyChannel ||
+                (!isEditing && multiKeyMode === 'multi_to_single')) &&
+                multiKeyType === 'lease' && (
+                  <FormField
+                    control={form.control}
+                    name='multi_key_lease_minutes'
+                    render={({ field }) => (
+                      <FormItem>
+                        <FormLabel>{t('Lease duration (minutes)')}</FormLabel>
+                        <FormControl>
+                          <Input
+                            type='number'
+                            min={1}
+                            max={1440}
+                            disabled={sensitiveLocked}
+                            {...field}
+                            onChange={(e) =>
+                              field.onChange(Number(e.target.value))
+                            }
+                          />
+                        </FormControl>
+                        <FormDescription>
+                          {t(
+                            'Each user keeps one key for this long; extra users share the least loaded key'
+                          )}
+                        </FormDescription>
+                        <FormMessage />
+                      </FormItem>
+                    )}
+                  />
+                )}
             </ChannelAuthSection>
           </fieldset>
         </div>

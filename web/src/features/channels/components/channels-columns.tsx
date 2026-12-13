@@ -23,6 +23,7 @@ import {
   AlertTriangle,
   ChevronDown,
   ChevronRight,
+  KeyRound,
   ListOrdered,
   Shuffle,
   SlidersHorizontal,
@@ -872,12 +873,15 @@ export function useChannelsColumns(
           const channel = row.original as Channel
           const isMultiKey = isMultiKeyChannel(channel)
           const multiKeyMode = channel.channel_info?.multi_key_mode ?? 'random'
-          const MultiKeyModeIcon =
-            multiKeyMode === 'random' ? Shuffle : ListOrdered
-          const multiKeyTooltip =
-            multiKeyMode === 'random'
-              ? t('Multi-key: Random rotation')
-              : t('Multi-key: Polling rotation')
+          let MultiKeyModeIcon = Shuffle
+          let multiKeyTooltip = t('Multi-key: Random rotation')
+          if (multiKeyMode === 'polling') {
+            MultiKeyModeIcon = ListOrdered
+            multiKeyTooltip = t('Multi-key: Polling rotation')
+          } else if (multiKeyMode === 'lease') {
+            MultiKeyModeIcon = KeyRound
+            multiKeyTooltip = t('Multi-key: Lease binding')
+          }
 
           const ionetMeta = parseIonetMeta(channel.other_info)
           const isIonet = ionetMeta?.source === 'ionet'

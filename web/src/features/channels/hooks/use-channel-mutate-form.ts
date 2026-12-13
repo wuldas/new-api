@@ -32,6 +32,7 @@ import { useAuthStore } from '@/stores/auth-store'
 import { createChannel, updateChannel } from '../api'
 import { ERROR_MESSAGES, SUCCESS_MESSAGES } from '../constants'
 import {
+  multiKeyLeaseSeconds,
   transformFormDataToCreatePayload,
   transformFormDataToUpdatePayload,
   type ChannelFormValues,
@@ -97,7 +98,10 @@ export function useChannelMutateForm(props: UseChannelMutateFormParams) {
         const response = await updateChannel(props.currentRow.id, {
           ...payloadWithKeyMode,
           ...(canEditSensitive && props.isMultiKeyChannel
-            ? { multi_key_mode: data.multi_key_type }
+            ? {
+                multi_key_mode: data.multi_key_type,
+                multi_key_lease_seconds: multiKeyLeaseSeconds(data),
+              }
             : {}),
         })
         if (!response.success) {

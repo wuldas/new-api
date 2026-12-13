@@ -619,6 +619,17 @@ func getTaskOriginModelName(c *gin.Context) string {
 }
 
 func SetupContextForSelectedChannel(c *gin.Context, channel *model.Channel, modelName string) *types.NewAPIError {
+	return setupContextForSelectedChannel(c, channel, modelName, common.GetContextKeyInt(c, constant.ContextKeyUserId))
+}
+
+// SetupContextForSelectedChannelWithoutLease prepares a channel context for an
+// administrative probe, such as a channel test, which has to reach every key of
+// a pool instead of holding the lease of a user.
+func SetupContextForSelectedChannelWithoutLease(c *gin.Context, channel *model.Channel, modelName string) *types.NewAPIError {
+	return setupContextForSelectedChannel(c, channel, modelName, 0)
+}
+
+func setupContextForSelectedChannel(c *gin.Context, channel *model.Channel, modelName string, userId int) *types.NewAPIError {
 	c.Set("original_model", modelName) // for retry
 	expectedPlugin := c.GetString("expected_task_plugin_key")
 	if channel == nil {
@@ -715,7 +726,7 @@ func SetupContextForSelectedChannel(c *gin.Context, channel *model.Channel, mode
 	common.SetContextKey(c, constant.ContextKeyChannelModelMapping, channel.GetModelMapping())
 	common.SetContextKey(c, constant.ContextKeyChannelStatusCodeMapping, channel.GetStatusCodeMapping())
 
-	key, index, newAPIError := channel.GetNextEnabledKey()
+	key, index, newAPIError := channel.GetNextEnabledKeyForUser(userId)
 	if newAPIError != nil {
 		return newAPIError
 	}
