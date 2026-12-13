@@ -28,6 +28,7 @@ import {
   ChevronDown,
   ClipboardPaste,
   Loader2,
+  LogIn,
   Server,
   Sparkles,
   Trash2,
@@ -215,6 +216,7 @@ import { ChannelQuickOptions } from '../channel-quick-options'
 import { ChannelTypeLogo } from '../channel-type-badge'
 import { useChannels } from '../channels-provider'
 import { AdvancedCustomEditorDialog } from '../dialogs/advanced-custom-editor-dialog'
+import { CodexOAuthDialog } from '../dialogs/codex-oauth-dialog'
 import { ConfigureModelsDialog } from '../dialogs/configure-models-dialog'
 import {
   MissingModelsConfirmationDialog,
@@ -471,6 +473,7 @@ export function ChannelMutateDrawer({
   const canRevealChannelKey = currentUser?.role === ROLE.SUPER_ADMIN
   const [isCodexCredentialRefreshing, setIsCodexCredentialRefreshing] =
     useState(false)
+  const [codexOAuthOpen, setCodexOAuthOpen] = useState(false)
   const initialModelsRef = useRef<string[]>([])
   const initialModelMappingRef = useRef<string>('')
   const initialStatusCodeMappingRef = useRef<string>('')
@@ -4777,6 +4780,16 @@ export function ChannelMutateDrawer({
                       )}
                     </div>
                     <div className='flex flex-wrap items-center gap-2'>
+                      <Button
+                        type='button'
+                        variant='outline'
+                        size='sm'
+                        onClick={() => setCodexOAuthOpen(true)}
+                        disabled={sensitiveLocked}
+                      >
+                        <LogIn className='mr-2 h-4 w-4' />
+                        {t('Sign in with ChatGPT')}
+                      </Button>
                       {isEditing && channelId && (
                         <Button
                           type='button'
@@ -5504,6 +5517,21 @@ export function ChannelMutateDrawer({
         }}
         handleConfirm={() => handlePassthroughWarningAction(true)}
       />
+
+      {codexOAuthOpen && (
+        <CodexOAuthDialog
+          open
+          onOpenChange={setCodexOAuthOpen}
+          proxy={currentProxy}
+          onSuccess={(credential) => {
+            form.setValue('key', credential.key, {
+              shouldDirty: true,
+              shouldValidate: true,
+            })
+            toast.success(t('Logged in'))
+          }}
+        />
+      )}
 
       {loginRequest && (
         <PluginLoginDialog

@@ -385,6 +385,8 @@
   "codex credential auto-refresh: channel_id=%d name=%s refreshed, expires_at=%s": "Codex 凭证自动刷新: channel_id=%d name=%s 已刷新，expires_at=%s",
   "codex credential auto-refresh: query channels failed: %v": "Codex 凭证自动刷新: 查询渠道失败: %v",
   "codex credential auto-refresh: scanned=%d refreshed=%d": "Codex 凭证自动刷新: scanned=%d refreshed=%d",
+  "codex oauth login failed: user_id=%d category=%s": "Codex OAuth 登录失败: user_id=%d category=%s",
+  "codex oauth login: code exchange failed: %s": "Codex OAuth 登录: 换码失败: %s",
   "compile task plugin %s@%s: %v": "编译任务插件 %s@%s 失败: %v",
   "configure plugin router trusted proxies: %s": "为插件路由设置可信代理失败: %s",
   "conversion diagnostic: code=%q severity=%q from=%q to=%q path=%q message=%q": "格式转换诊断: code=%q severity=%q from=%q to=%q path=%q message=%q",

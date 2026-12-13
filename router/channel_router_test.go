@@ -50,6 +50,23 @@ func TestPluginLoginRoutesUseExpectedPermissions(t *testing.T) {
 	assertChannelRoutePermission(t, http.MethodGet, "/:id/plugin_credentials", authz.ChannelRead, controller.GetPluginCredentials)
 }
 
+func TestCodexOAuthLoginRoutesUseSensitiveWritePermission(t *testing.T) {
+	assertChannelRoutePermission(t, http.MethodPost, "/codex/oauth/start", authz.ChannelSensitiveWrite, controller.StartCodexOAuthLogin)
+	assertChannelRoutePermission(t, http.MethodPost, "/codex/oauth/exchange", authz.ChannelSensitiveWrite, controller.ExchangeCodexOAuthLogin)
+}
+
+func TestCodexOAuthLoginRoutesRequireAuthentication(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	engine := gin.New()
+	registerChannelRoutes(engine.Group("/api"))
+
+	for _, path := range []string{"/api/channel/codex/oauth/start", "/api/channel/codex/oauth/exchange"} {
+		recorder := httptest.NewRecorder()
+		engine.ServeHTTP(recorder, httptest.NewRequest(http.MethodPost, path, nil))
+		assert.Equal(t, http.StatusUnauthorized, recorder.Code, path)
+	}
+}
+
 func TestChannelStatusRoutesRegisterWithoutConflict(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	engine := gin.New()

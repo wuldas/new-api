@@ -486,6 +486,49 @@ export async function resetCodexUsage(
   return res.data
 }
 
+/** The sign-in page of a flow and the flow its pasted callback belongs to. */
+export type CodexOAuthLoginStart = {
+  flow: string
+  auth_url: string
+  expires_at: number
+}
+
+/** The channel key of a finished sign-in and its non-secret summary. */
+export type CodexOAuthCredential = {
+  key: string
+  email?: string
+  account_id?: string
+  expires_at?: number
+}
+
+/**
+ * Opens a Codex sign-in. OpenAI registers only the Codex CLI callback for this
+ * client, so the browser cannot come back here: the administrator pastes the
+ * address the sign-in lands on. The proxy serves the code exchange alone.
+ */
+export async function startCodexOAuthLogin(
+  proxy?: string
+): Promise<CodexOAuthLoginStart> {
+  const res = await api.post<{ success: boolean; data: CodexOAuthLoginStart }>(
+    '/api/channel/codex/oauth/start',
+    { proxy: proxy ?? '' },
+    channelActionConfig()
+  )
+  return requireServerSuccess(res.data).data
+}
+
+export async function exchangeCodexOAuthCode(
+  flow: string,
+  callbackUrl: string
+): Promise<CodexOAuthCredential> {
+  const res = await api.post<{ success: boolean; data: CodexOAuthCredential }>(
+    '/api/channel/codex/oauth/exchange',
+    { flow, callback_url: callbackUrl },
+    channelActionConfig()
+  )
+  return requireServerSuccess(res.data).data
+}
+
 // ============================================================================
 // Plugin Login
 // ============================================================================

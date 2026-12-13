@@ -3786,3 +3786,63 @@ test.each([true, false])(
     }
   }
 )
+
+test('a Codex sign-in fills the channel key and exchanges through the channel proxy', async () => {
+  editingChannel = {
+    ...editingChannel,
+    type: 57,
+    setting: '{"proxy":"http://127.0.0.1:7890"}',
+  }
+  const post = vi.spyOn(api, 'post').mockImplementation(async (url) => {
+    if (url === '/api/channel/codex/oauth/start') {
+      return {
+        data: {
+          success: true,
+          message: '',
+          data: {
+            flow: 'flow-1',
+            auth_url: 'https://auth.openai.com/oauth/authorize?client_id=c',
+            expires_at: 1_900_000_000,
+          },
+        },
+      }
+    }
+    if (url === '/api/channel/codex/oauth/exchange') {
+      return {
+        data: {
+          success: true,
+          message: '',
+          data: {
+            key: '{"type":"codex"}',
+            email: 'user@example.com',
+            account_id: 'acct-1',
+            expires_at: 1_900_000_000,
+          },
+        },
+      }
+    }
+    throw new Error(`Unexpected POST ${url}`)
+  })
+  const user = userEvent.setup()
+  render(<ConfigurationHarness currentRow={editingChannel} />)
+  await screen.findByDisplayValue('Existing channel')
+
+  await user.click(screen.getByRole('button', { name: 'Sign in with ChatGPT' }))
+  const dialog = await screen.findByRole('dialog', { name: 'Log in to Codex' })
+  await waitFor(() =>
+    expect(post).toHaveBeenCalledWith(
+      '/api/channel/codex/oauth/start',
+      { proxy: 'http://127.0.0.1:7890' },
+      expect.anything()
+    )
+  )
+
+  await user.type(
+    within(dialog).getByRole('textbox', { name: 'Address after sign-in *' }),
+    'http://localhost:1455/auth/callback?code=code-1&state=s'
+  )
+  await user.click(within(dialog).getByRole('button', { name: 'Continue' }))
+
+  expect(await within(dialog).findByText('Logged in')).toBeVisible()
+  expect(screen.getByLabelText('API Key *')).toHaveValue('{"type":"codex"}')
+})
