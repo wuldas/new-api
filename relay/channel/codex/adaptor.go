@@ -1,8 +1,11 @@
 package codex
 
 import (
+	"bufio"
+	"bytes"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"strings"
@@ -12,8 +15,10 @@ import (
 	"github.com/QuantumNous/new-api/relay/channel/openai"
 	relaycommon "github.com/QuantumNous/new-api/relay/common"
 	relayconstant "github.com/QuantumNous/new-api/relay/constant"
+	"github.com/QuantumNous/new-api/relay/helper"
 	"github.com/QuantumNous/new-api/relaykit/dto"
 	"github.com/QuantumNous/new-api/relaykit/types"
+	"github.com/QuantumNous/new-api/service"
 
 	"github.com/gin-gonic/gin"
 )
@@ -99,6 +104,11 @@ func (a *Adaptor) ConvertOpenAIResponsesRequest(c *gin.Context, info *relaycommo
 	if isCompact {
 		return request, nil
 	}
+	// The Codex backend refuses a request that does not stream, so it always
+	// streams; DoResponse aggregates the stream for a client that asked for a
+	// single JSON object.
+	stream := true
+	request.Stream = &stream
 	// codex: store must be false
 	request.Store = json.RawMessage("false")
 	// rm max_output_tokens
@@ -124,10 +134,77 @@ func (a *Adaptor) DoResponse(c *gin.Context, resp *http.Response, info *relaycom
 		if info.IsStream {
 			return openai.OaiResponsesStreamHandler(c, info, resp)
 		}
+		// The backend answers with SSE even for a non-streaming client, so the
+		// terminal event's response object becomes the body the non-stream
+		// handler reads.
+		response, failed, err := codexTerminalStreamResponse(resp.Body)
+		service.CloseResponseBodyGracefully(resp)
+		if err != nil {
+			return nil, types.NewOpenAIError(err, types.ErrorCodeBadResponseBody, http.StatusInternalServerError)
+		}
+		if failed {
+			// The backend reports a failed response inside a 200 stream, which
+			// the non-stream handler would settle as a completed one.
+			var failedResponse dto.OpenAIResponsesResponse
+			if err := common.Unmarshal(response, &failedResponse); err != nil {
+				return nil, types.NewOpenAIError(err, types.ErrorCodeBadResponseBody, http.StatusInternalServerError)
+			}
+			if oaiError := failedResponse.GetOpenAIError(); oaiError != nil && oaiError.Message != "" {
+				return nil, types.WithOpenAIError(*oaiError, http.StatusInternalServerError)
+			}
+			return nil, types.NewOpenAIError(errors.New("codex channel: upstream response failed"), types.ErrorCodeBadResponseBody, http.StatusInternalServerError)
+		}
+		resp.Body = io.NopCloser(bytes.NewReader(response))
+		resp.Header.Set("Content-Type", "application/json")
+		resp.ContentLength = int64(len(response))
 		return openai.OaiResponsesHandler(c, info, resp)
 	default:
 		return nil, types.NewError(errors.New("codex channel: endpoint not supported"), types.ErrorCodeInvalidRequest)
 	}
+}
+
+// codexStreamEvent is the part of a Codex SSE frame the aggregation needs.
+type codexStreamEvent struct {
+	Type     string          `json:"type"`
+	Response json.RawMessage `json:"response"`
+	Message  string          `json:"message"`
+}
+
+// codexTerminalStreamResponse reads a Codex SSE stream and returns the response
+// object of its terminal event. failed marks a terminal response.failed event,
+// which the backend sends inside a 200 response.
+func codexTerminalStreamResponse(body io.Reader) (response []byte, failed bool, err error) {
+	scanner := helper.NewStreamScanner(body)
+	scanner.Split(bufio.ScanLines)
+	for scanner.Scan() {
+		data, hasDataPrefix := strings.CutPrefix(scanner.Text(), "data:")
+		data = strings.TrimSpace(data)
+		if !hasDataPrefix || data == "" || data == "[DONE]" {
+			continue
+		}
+		var event codexStreamEvent
+		if err := common.UnmarshalJsonStr(data, &event); err != nil {
+			return nil, false, fmt.Errorf("codex channel: invalid stream event: %w", err)
+		}
+		switch event.Type {
+		case "response.completed", "response.incomplete", "response.done":
+			if len(event.Response) == 0 {
+				return nil, false, errors.New("codex channel: terminal stream event has no response")
+			}
+			return event.Response, false, nil
+		case "response.failed":
+			if len(event.Response) == 0 {
+				return nil, false, errors.New("codex channel: failed stream event has no response")
+			}
+			return event.Response, true, nil
+		case "error":
+			return nil, false, fmt.Errorf("codex channel: upstream stream error: %s", event.Message)
+		}
+	}
+	if err := scanner.Err(); err != nil {
+		return nil, false, fmt.Errorf("codex channel: read stream: %w", err)
+	}
+	return nil, false, errors.New("codex channel: stream ended before a terminal event")
 }
 
 func (a *Adaptor) GetModelList() []string {
@@ -190,7 +267,9 @@ func (a *Adaptor) SetupRequestHeader(c *gin.Context, req *http.Header, info *rel
 	// Clients may omit it or include parameters like `application/json; charset=utf-8`,
 	// which can be rejected by the upstream. Force the exact media type.
 	req.Set("Content-Type", "application/json")
-	if info.IsStream {
+	// Every /v1/responses request is sent streaming, including the ones a
+	// client asked for as a single JSON object.
+	if info.IsStream || info.RelayMode == relayconstant.RelayModeResponses {
 		req.Set("Accept", "text/event-stream")
 	} else if req.Get("Accept") == "" {
 		req.Set("Accept", "application/json")
